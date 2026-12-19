@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cukup?</title>
+<meta name="theme-color" content="#14213d">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--ink:#14213d;--paper:#f2f4f8;--card:#ffffff;--text:#1b2433;--muted:#667085;--accent:#0b7a75;--danger:#b42318;--line:#dde2ea}
+*{box-sizing:border-box}
+body{margin:0;font-family:Georgia,"Times New Roman",serif;background:var(--paper);color:var(--text);line-height:1.4}
+header{background:var(--ink);color:#fff;padding:28px 18px 26px}
+header .brand{font:700 22px Georgia,serif;margin:0 0 14px;color:#7fd4cd}
+header p{margin:0;font:14px system-ui,sans-serif;opacity:.8}
+.total{font-size:44px;font-weight:700;margin:6px 0 0;letter-spacing:.5px}
+main{max-width:560px;margin:0 auto;padding:16px}
+section{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:16px}
+h2{margin:0 0 6px;font-size:20px}
+label{display:block;font:13px system-ui,sans-serif;color:var(--muted);margin:12px 0 4px}
+input,select{width:100%;padding:12px;font:16px system-ui,sans-serif;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--text)}
+input:focus,select:focus,button:focus-visible{outline:3px solid #7cc4bf;outline-offset:1px}
+.two{display:flex;gap:10px}.two>div{flex:1}
+.save{width:100%;margin-top:18px;padding:14px;font:600 17px system-ui,sans-serif;border:0;border-radius:8px;background:var(--accent);color:#fff}
+.item{display:flex;align-items:center;gap:8px;padding:12px 0;border-bottom:1px solid var(--line)}
+.item:last-child{border-bottom:0}
+.info{flex:1;min-width:0}
+.name{font-weight:700;overflow-wrap:anywhere}
+.meta{font:13px system-ui,sans-serif;color:var(--muted)}
+.amt{font:700 16px system-ui,sans-serif;white-space:nowrap}
+.del{border:0;background:none;color:var(--danger);font:22px system-ui,sans-serif;padding:6px 10px}
+.empty{color:var(--muted);font:15px system-ui,sans-serif;padding:8px 0}
+.error{color:var(--danger);font:14px system-ui,sans-serif;margin:10px 0 0;min-height:18px}
+.left{margin-top:10px;font:15px system-ui,sans-serif;color:#d7ece9}
+.bar{display:none;height:8px;margin-top:8px;background:rgba(255,255,255,.2);border-radius:4px;overflow:hidden}
+.fill{height:100%;width:0;background:#7fd4cd}
+.fill.over{background:#ff8a80}
+.hint{margin:8px 0 0;font:13px system-ui,sans-serif;color:var(--muted)}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">Cukup?</div>
+  <p id="monthName">This month</p>
+  <div class="total" id="monthTotal">RM 0.00</div>
+  <div class="left" id="budgetLeft"></div>
+  <div class="bar" id="budgetBar"><div class="fill" id="budgetFill"></div></div>
+</header>
+<main>
+  <section>
+    <h2>Monthly budget</h2>
+    <label for="budget">Budget for this month (RM)</label>
+    <input id="budget" type="number" inputmode="decimal" step="0.01" min="0" placeholder="e.g. 800">
+    <button class="save" id="budgetBtn" type="button">Save budget</button>
+    <p class="hint">Empty the box and save to remove your budget.</p>
+  </section>
+  <section>
+    <h2>Add an expense</h2>
+    <label for="amount">Amount (RM)</label>
+    <input id="amount" type="number" inputmode="decimal" step="0.01" min="0" placeholder="0.00">
+    <label for="name">What was it for?</label>
+    <input id="name" type="text" maxlength="60" placeholder="e.g. Nasi lemak, petrol">
+    <div class="two">
+      <div>
+        <label for="category">Category</label>
+        <select id="category">
+          <option>Food</option><option>Groceries</option><option>Transport</option>
+          <option>Bills</option><option>Shopping</option><option>Health</option>
+          <option>Family</option><option>Other</option>
+        </select>
+      </div>
+      <div>
+        <label for="payment">Paid with</label>
+        <select id="payment">
+          <option>Cash</option><option>Card</option><option>E-wallet</option><option>Bank transfer</option>
+        </select>
+      </div>
+    </div>
+    <label for="date">Date</label>
+    <input id="date" type="date">
+    <p class="error" id="error"></p>
+    <button class="save" id="saveBtn" type="button">Save expense</button>
+  </section>
+  <section>
+    <h2>Recent expenses</h2>
+    <div id="list"></div>
+  </section>
+</main>
+<script>
+var KEY = "expenses_v1";
+var items = [];
+
+function load() {
+  try { items = JSON.parse(localStorage.getItem(KEY)) || []; }
+  catch (e) { items = []; }
+}
+function persist() {
+  try { localStorage.setItem(KEY, JSON.stringify(items)); }
+  catch (e) { showError("Could not save on this device. Check your browser storage."); }
+}
+function today() {
+  var d = new Date();
+  d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+  return d.toISOString().slice(0, 10);
+}
+function rm(n) { return "RM " + n.toFixed(2); }
+function showError(msg) { document.getElementById("error").textContent = msg; }
+
+var BKEY = "budget_v1";
+var budget = null;
+function loadBudget() {
+  try { var v = parseFloat(localStorage.getItem(BKEY)); budget = v > 0 ? v : null; }
+  catch (e) { budget = null; }
+}
+function saveBudget() {
+  var v = parseFloat(document.getElementById("budget").value);
+  try {
+    if (v > 0) { budget = Math.round(v * 100) / 100; localStorage.setItem(BKEY, String(budget)); }
+    else { budget = null; localStorage.removeItem(BKEY); }
+  } catch (e) { showError("Could not save the budget on this device."); }
+  render();
+}
+function showBudget(total) {
+  var left = document.getElementById("budgetLeft");
+  var bar = document.getElementById("budgetBar");
+  var fill = document.getElementById("budgetFill");
+  if (budget === null) { left.textContent = "No budget set"; bar.style.display = "none"; return; }
+  var remaining = Math.round((budget - total) * 100) / 100;
+  bar.style.display = "block";
+  fill.style.width = Math.min(100, total / budget * 100) + "%";
+  fill.className = "fill" + (remaining < 0 ? " over" : "");
+  left.textContent = remaining >= 0 ? rm(remaining) + " left of " + rm(budget)
+                                    : "Over budget by " + rm(-remaining);
+}
+
+function render() {
+  var month = today().slice(0, 7);
+  var total = 0;
+  items.forEach(function (it) { if (it.date.slice(0, 7) === month) total += it.amount; });
+  document.getElementById("monthTotal").textContent = rm(total);
+  showBudget(total);
+  document.getElementById("monthName").textContent =
+    new Date().toLocaleString("en-MY", { month: "long", year: "numeric" }) + " total";
+
+  var list = document.getElementById("list");
+  list.textContent = "";
+  if (!items.length) {
+    var p = document.createElement("p");
+    p.className = "empty";
+    p.textContent = "No expenses yet. Add your first one above.";
+    list.appendChild(p);
+    return;
+  }
+  var sorted = items.slice().sort(function (a, b) {
+    return b.date.localeCompare(a.date) || b.id - a.id;
+  });
+  sorted.forEach(function (it) {
+    var row = document.createElement("div");
+    row.className = "item";
+    var info = document.createElement("div");
+    info.className = "info";
+    var n = document.createElement("div");
+    n.className = "name";
+    n.textContent = it.name || it.category;
+    var m = document.createElement("div");
+    m.className = "meta";
+    m.textContent = it.category + ", " + it.payment + ", " + it.date;
+    info.appendChild(n); info.appendChild(m);
+    var a = document.createElement("div");
+    a.className = "amt";
+    a.textContent = rm(it.amount);
+    var d = document.createElement("button");
+    d.className = "del";
+    d.type = "button";
+    d.setAttribute("aria-label", "Delete expense");
+    d.textContent = "\u00d7";
+    d.onclick = function () {
+      if (confirm("Delete this expense?")) {
+        items = items.filter(function (x) { return x.id !== it.id; });
+        persist(); render();
+      }
+    };
+    row.appendChild(info); row.appendChild(a); row.appendChild(d);
+    list.appendChild(row);
+  });
+}
+
+function addExpense() {
+  showError("");
+  var amount = parseFloat(document.getElementById("amount").value);
+  if (!(amount > 0)) { showError("Enter an amount greater than 0."); return; }
+  var date = document.getElementById("date").value || today();
+  items.push({
+    id: Date.now(),
+    amount: Math.round(amount * 100) / 100,
+    name: document.getElementById("name").value.trim(),
+    category: document.getElementById("category").value,
+    payment: document.getElementById("payment").value,
+    date: date
+  });
+  persist();
+  document.getElementById("amount").value = "";
+  document.getElementById("name").value = "";
+  render();
+}
+
+document.getElementById("date").value = today();
+document.getElementById("saveBtn").onclick = addExpense;
+document.getElementById("budgetBtn").onclick = saveBudget;
+load();
+loadBudget();
+document.getElementById("budget").value = budget === null ? "" : budget;
+render();
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").catch(function () {});
+}
+</script>
+</body>
+</html>
